@@ -1,0 +1,64 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Giá đạn Delta Force Garena</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0ea;--fg:#1c2119;--line:#c5cbbd;--buy:#17703f;--sell:#b3361f}
+@media(prefers-color-scheme:dark){:root{--bg:#171b15;--fg:#e6e9df;--line:#3a4234;--buy:#6fd398;--sell:#ff8a70}}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:auto;padding:20px}
+input{font:inherit;width:8em;padding:6px;margin-right:12px}.wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;margin-top:14px}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}.buy{color:var(--buy);font-weight:700}.sell{color:var(--sell);font-weight:700}
+</style>
+<h1>Giá đạn Delta Force Garena</h1>
+<p id="state">Đang tải…</p>
+<label>Vốn <input id="capital" type="number" value="1000000"></label><label>Phí bán (%) <input id="fee" type="number" value="15"></label>
+<h2 class="buy">Nên mua bây giờ</h2><div id="buy"></div>
+<h2 class="sell">Đạn bạn đang giữ</h2><div id="mine"></div>
+<p>Gợi ý mua cần ít nhất 3 ngày và 24 mẫu giá. “Nên mua” là giá thuộc 25% thấp nhất 7 ngày và còn lãi trên 5% sau phí. Lãi không được đảm bảo.</p>
+<script>
+let data={items:{},status:{}};
+const $=id=>document.getElementById(id), f=n=>Math.round(n).toLocaleString("vi-VN");
+const esc=s=>s.replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";");
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+function analyse(points){
+  const all=Object.entries(points).sort(), [time,price]=all.at(-1);
+  const week=all.filter(([t])=>new Date(time)-new Date(t)<=7*864e5);
+  const days={};week.forEach(([t,p])=>(days[t.slice(0,10)]??=[]).push(p));
+  const r={price,time,n:week.length,ready:Object.keys(days).length>=3&&week.length>=24};
+  if(!r.ready)return r;
+  const s=week.map(x=>x[1]).sort((a,b)=>a-b);
+  r.low=s[Math.floor((s.length-1)*.25)];r.high=s[Math.floor((s.length-1)*.75)];
+  const hours={};week.forEach(([t,p])=>(hours[t.slice(11,13)]??=[]).push(p/avg(days[t.slice(0,10)])));
+  const h=Object.entries(hours).filter(x=>x[1].length>=3).map(([k,v])=>[k,avg(v)]).sort((a,b)=>a[1]-b[1]);
+  if(h.length>1){r.cheap=h[0][0]+"h";r.dear=h.at(-1)[0]+"h"}
+  return r;
+}
+let held={};try{held=JSON.parse(localStorage.getItem("held"))||{}}catch(e){}
+function save(){try{localStorage.setItem("held",JSON.stringify(held))}catch(e){}render()}
+function bought(id){const v=prompt("Giá bạn đã mua mỗi viên:",analyse(data.items[id].points).price);if(+v>0){held[id]=+v;save()}}
+function sold(id){delete held[id];save()}
+function render(){
+  const fee=Math.min(100,Math.max(0,+$("fee").value||0))/100, cap=+$("capital").value||0;
+  const all=Object.entries(data.items).map(([id,x])=>{const r={id,name:x.name,...analyse(x.points)};r.old=Date.now()-new Date(r.time)>3*36e5;r.roi=r.ready?r.high*(1-fee)/r.price-1:0;return r});
+  const buys=all.filter(r=>r.ready&&!r.old&&!held[r.id]&&r.price<=r.low&&r.roi>.05&&r.price<=cap).sort((a,b)=>b.roi-a.roi).slice(0,5);
+  const waiting=all.filter(r=>!r.ready).length;
+  $("buy").innerHTML=buys.map(r=>`<p><b>${esc(r.name)}</b>: mua ở ${f(r.price)}, tối đa ${f(Math.floor(cap/r.price))} viên. Đặt mục tiêu bán ${f(r.high)} (lãi ước tính ${(r.roi*100).toFixed(0)}%)${r.dear?`, giá hay cao lúc ${r.dear}`:""}. <button onclick="bought('${r.id}')">Tôi đã mua</button></p>`).join("")
+    ||`<p>${!all.length?"Chưa có dữ liệu giá.":waiting==all.length?"Đang gom lịch sử giá, chưa đủ để đánh giá.":"Chưa có loại nào đáng mua. Chờ."}</p>`;
+  $("mine").innerHTML=all.filter(r=>held[r.id]).map(r=>{
+    const paid=held[r.id], gain=r.price*(1-fee)/paid-1;
+    const tag=r.old?"Giá cũ, hãy kiểm tra trong game":gain>0&&r.ready&&r.price>=r.high?"BÁN NGAY":gain<-.15?"Đang lỗ hơn 15%, cân nhắc cắt lỗ":"Giữ";
+    return `<p><b>${esc(r.name)}</b>: mua ${f(paid)}, hiện ${f(r.price)} (${(gain*100).toFixed(0)}% sau phí). <b>${tag}</b> <button onclick="sold('${r.id}')">Đã bán</button></p>`}).join("")
+    ||"<p>Khi mua theo gợi ý, bấm “Tôi đã mua” để được báo lúc nên bán.</p>";
+}
+async function load(){
+  try{
+    const res=await fetch("history.json",{cache:"no-store"});
+    if(!res.ok)throw 0;
+    data={items:await res.json()};
+    const last=Object.values(data.items).flatMap(x=>Object.keys(x.points)).sort().at(-1);
+    $("state").textContent="Nguồn dfloadout.gg, giá mới nhất: "+(last?last.replace("T"," "):"chưa có");
+    render();
+  }catch(e){$("state").textContent="Chưa tải được dữ liệu. Kiểm tra tab Actions trên GitHub."}
+}
+["capital","fee"].forEach(i=>$(i).oninput=render);
+load();setInterval(load,300000);
+</script>
